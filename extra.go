@@ -135,7 +135,6 @@ func (m *Match) reset() {
 
 var reSetTok = regexp.MustCompile(`^(\d+)\s*[-/:]\s*(\d+)`)
 
-// parseScore legge un punteggio scritto a mano ("6-4 3-6 [10-7]") e lo trasforma in set.
 func parseScore(s string) []SetRes {
 	var out []SetRes
 	clean := strings.NewReplacer("[", " ", "]", " ").Replace(s)
@@ -158,8 +157,6 @@ func matchSets(m *Match) []SetRes {
 	return parseScore(m.Score)
 }
 
-// decideSets controlla i set inseriti e dice chi ha vinto (1 = A, 2 = B).
-// perde e' il lato (1/2) che non si presenta o si ritira.
 func decideSets(sets []SetRes, format, ex string, perde int) (int, error) {
 	if len(sets) > 3 {
 		return 0, errors.New("al massimo 3 set")
@@ -262,7 +259,6 @@ func applyResult(m *Match, format string, sets []SetRes, ex, perde string) error
 	return nil
 }
 
-// gamesOf conta i game di A e B; il tie-break a 10 vale 1 game al vincitore.
 func gamesOf(sets []SetRes, format string) (int, int) {
 	ga, gb := 0, 0
 	for i, s := range sets {
@@ -320,7 +316,6 @@ type Stand struct {
 	Pos int `json:"pos"`
 }
 
-// roundRobinPairs restituisce le coppie {A, B, turno} con il metodo del cerchio.
 func roundRobinPairs(ids []int) [][3]int {
 	arr := append([]int(nil), ids...)
 	if len(arr)%2 == 1 {
@@ -362,7 +357,7 @@ func makeRR(players []Player, ngroups int, rng *rand.Rand) *RR {
 		return internalPts[ps[i].ID] > internalPts[ps[j].ID]
 	})
 	groups := make([][]int, ngroups)
-	for i, p := range ps { // distribuzione "a serpentina": le teste di serie finiscono in gironi diversi
+	for i, p := range ps {
 		row, col := i/ngroups, i%ngroups
 		if row%2 == 1 {
 			col = ngroups - 1 - col
@@ -378,8 +373,6 @@ func makeRR(players []Player, ngroups int, rng *rand.Rand) *RR {
 	return rr
 }
 
-// rrStandings: 2 punti per vittoria, 1 per sconfitta giocata, 0 per W.O. subito.
-// A pari punti: scontro diretto (solo se sono in due), poi differenza set e differenza game.
 func rrStandings(rr *RR) [][]Stand {
 	res := make([][]Stand, len(rr.Groups))
 	for gi, g := range rr.Groups {
@@ -451,7 +444,6 @@ func rrStandings(rr *RR) [][]Stand {
 
 // ---------- classifica di circolo ----------
 
-// PuntiParams: parametri del calcolo punti (modificabili dall'interfaccia).
 type PuntiParams struct {
 	Vittoria  float64 `json:"vittoria"`
 	Sconfitta float64 `json:"sconfitta"`
@@ -496,15 +488,11 @@ type RankRow struct {
 
 var (
 	circoloPath string
-	internalPts = map[int]float64{} // punti degli ultimi mesi dei giocatori 4.NC, usati come spareggio nei sorteggi
+	internalPts = map[int]float64{}
 )
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
 
-// matchPoints: sistema "stile TennisCall" ricostruito dalle regole pubbliche
-// (vincitore > perdente, conta il punteggio, W.O. = 0 punti).
-//   vincitore = Vittoria * (0,5 + 0,5 * quota game vinti)
-//   perdente  = Sconfitta * quota game vinti
 func matchPoints(sets []SetRes, format string, w int, ex string, pr PuntiParams) (float64, float64) {
 	if ex == "wo" {
 		return 0, 0
@@ -620,7 +608,7 @@ func computeRanks() {
 	}
 	for _, lr := range st.Ledger {
 		if lr.Ex == "wo" {
-			continue // partita non giocata: nessun punto e nessuna statistica
+			continue
 		}
 		sets := parseScore(lr.Score)
 		sa, sb := setsWon(sets)
@@ -684,7 +672,6 @@ func computeRanks() {
 	}
 }
 
-// refresh ricalcola tutto cio' che deriva dai risultati. Va chiamata con il lock `mu` gia' acquisito.
 func refresh() {
 	if st.Draws == nil {
 		st.Draws = map[string]*Draw{}
@@ -805,7 +792,7 @@ func restoreZip(data []byte) error {
 	if files[filepath.Base(statePath)] == nil && files[filepath.Base(dbPath)] == nil {
 		return errors.New("nel file non ci sono i dati del torneo: non sembra un backup di questo programma")
 	}
-	if cur, err := backupZip(); err == nil { // copia di sicurezza dello stato attuale
+	if cur, err := backupZip(); err == nil {
 		os.WriteFile(filepath.Join(dataDir, "prima_del_ripristino_"+time.Now().Format("20060102_150405")+".zip"), cur, 0644)
 	}
 	for name, b := range files {
@@ -889,10 +876,9 @@ func buildPub() pubData {
 // ---------- API ----------
 
 func registerExtra(mux *http.ServeMux) {
-	// risultato con punteggio per set
 	mux.HandleFunc("/api/setscore", api(func(r *http.Request) (interface{}, error) {
 		var b struct {
-			Kind  string   `json:"kind"` // "E" eliminazione, "R" girone
+			Kind  string   `json:"kind"`
 			Key   string   `json:"key"`
 			Round int      `json:"round"`
 			Match int      `json:"match"`
@@ -933,7 +919,6 @@ func registerExtra(mux *http.ServeMux) {
 		return &st, nil
 	}))
 
-	// gironi all'italiana
 	mux.HandleFunc("/api/rr", api(func(r *http.Request) (interface{}, error) {
 		var b struct {
 			Key    string `json:"key"`
@@ -953,6 +938,72 @@ func registerExtra(mux *http.ServeMux) {
 		delete(st.Draws, b.Key)
 		return &st, nil
 	}))
+	mux.HandleFunc("/api/rr/edit", api(func(r *http.Request) (interface{}, error) {
+		var b struct {
+			Key     string  `json:"key"`
+			Groups  [][]int `json:"groups"`
+			Confirm bool    `json:"confirm"`
+		}
+		if err := readBody(r, &b); err != nil {
+			return nil, err
+		}
+		if !validCat(b.Key) {
+			return nil, errors.New("categoria non valida")
+		}
+		rr := st.RRs[b.Key]
+		if rr == nil {
+			return nil, errors.New("girone non trovato")
+		}
+		if len(b.Groups) == 0 {
+			return nil, errors.New("inserisci almeno un girone")
+		}
+		seen := map[int]bool{}
+		var cleanGroups [][]int
+		for _, g := range b.Groups {
+			var cg []int
+			for _, id := range g {
+				if id <= 0 {
+					continue
+				}
+				if findAny(id) == nil {
+					return nil, fmt.Errorf("partecipante %d non trovato", id)
+				}
+				if seen[id] {
+					return nil, fmt.Errorf("partecipante %d presente in piu' gironi", id)
+				}
+				seen[id] = true
+				cg = append(cg, id)
+			}
+			if len(cg) > 0 {
+				cleanGroups = append(cleanGroups, cg)
+			}
+		}
+		if len(cleanGroups) == 0 {
+			return nil, errors.New("i gironi non possono essere vuoti")
+		}
+		played := 0
+		for _, m := range rr.Matches {
+			if m.W > 0 || strings.TrimSpace(m.Score) != "" {
+				played++
+			}
+		}
+		if played > 0 && !b.Confirm {
+			return nil, fmt.Errorf("la modifica azzera %d risultati gia' inseriti: conferma l'operazione", played)
+		}
+		var matches []RRMatch
+		for gi, grp := range cleanGroups {
+			for _, pr := range roundRobinPairs(grp) {
+				matches = append(matches, RRMatch{
+					Match: Match{A: pr[0], B: pr[1]},
+					G:     gi,
+					R:     pr[2],
+				})
+			}
+		}
+		rr.Groups = cleanGroups
+		rr.Matches = matches
+		return &st, nil
+	}))
 	mux.HandleFunc("/api/rr/delete", api(func(r *http.Request) (interface{}, error) {
 		var b struct {
 			Key string `json:"key"`
@@ -964,7 +1015,6 @@ func registerExtra(mux *http.ServeMux) {
 		return &st, nil
 	}))
 
-	// coppie di doppio
 	mux.HandleFunc("/api/coppia/add", api(func(r *http.Request) (interface{}, error) {
 		var b struct {
 			Cat string `json:"cat"`
@@ -1048,7 +1098,6 @@ func registerExtra(mux *http.ServeMux) {
 		return &st, nil
 	}))
 
-	// classifica di circolo
 	mux.HandleFunc("/api/params", api(func(r *http.Request) (interface{}, error) {
 		var b PuntiParams
 		if err := readBody(r, &b); err != nil {
@@ -1061,7 +1110,7 @@ func registerExtra(mux *http.ServeMux) {
 		return &st, nil
 	}))
 	mux.HandleFunc("/api/torneo/chiudi", api(func(r *http.Request) (interface{}, error) {
-		refresh() // i punti del torneo vengono congelati nello storico
+		refresh()
 		st.TorneoID++
 		st.Draws = map[string]*Draw{}
 		st.RRs = map[string]*RR{}
@@ -1069,7 +1118,6 @@ func registerExtra(mux *http.ServeMux) {
 		return &st, nil
 	}))
 
-	// logo e favicon del circolo
 	mux.HandleFunc("/api/logo", func(w http.ResponseWriter, r *http.Request) { imgUpload(w, r, "tclogo.png", 0) })
 	mux.HandleFunc("/api/favicon", func(w http.ResponseWriter, r *http.Request) { imgUpload(w, r, "favicon.png", 128) })
 	mux.HandleFunc("/api/logo/reset", func(w http.ResponseWriter, r *http.Request) { imgReset(w, r, "tclogo.png") })
@@ -1086,7 +1134,6 @@ func registerExtra(mux *http.ServeMux) {
 	mux.HandleFunc("/apple-touch-icon.png", icon("image/png", func() []byte { return faviconPNG(180) }))
 	mux.HandleFunc("/apple-touch-icon-precomposed.png", icon("image/png", func() []byte { return faviconPNG(180) }))
 
-	// backup / ripristino
 	mux.HandleFunc("/api/backup", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -1118,7 +1165,6 @@ func registerExtra(mux *http.ServeMux) {
 		writeJSON(w, 200, &st)
 	})
 
-	// pagina pubblica di sola lettura (senza password)
 	mux.HandleFunc("/pubblico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1149,7 +1195,6 @@ func jsonErr(w http.ResponseWriter, code int, msg string) {
 	w.Write(b)
 }
 
-// resizeBox scala l'immagine con una media dei pixel (buona qualita' in riduzione, semplice in ingrandimento).
 func resizeBox(src image.Image, dw, dh int) *image.NRGBA {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
@@ -1184,7 +1229,6 @@ func resizeBox(src image.Image, dw, dh int) *image.NRGBA {
 	return dst
 }
 
-// limitSize riduce l'immagine se il lato piu' lungo supera max.
 func limitSize(img image.Image, max int) image.Image {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -1197,7 +1241,6 @@ func limitSize(img image.Image, max int) image.Image {
 	return resizeBox(img, w*max/h, max)
 }
 
-// fitSquare mette l'immagine al centro di un quadrato trasparente size x size.
 func fitSquare(img image.Image, size int) *image.NRGBA {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -1224,7 +1267,6 @@ func fitSquare(img image.Image, size int) *image.NRGBA {
 	return out
 }
 
-// cropLeftSquare ritaglia il quadrato a sinistra di un logo orizzontale (di solito lo stemma).
 func cropLeftSquare(img image.Image) image.Image {
 	b := img.Bounds()
 	h := b.Dy()
@@ -1237,8 +1279,6 @@ func cropLeftSquare(img image.Image) image.Image {
 	return out
 }
 
-// faviconSource: la favicon caricata, oppure il logo (se e' molto largo, solo il quadrato di sinistra,
-// altrimenti scritte e simboli diventerebbero illeggibili a 16 pixel).
 func faviconSource() image.Image {
 	if b, err := os.ReadFile(filepath.Join(dataDir, "favicon.png")); err == nil && len(b) > 0 {
 		if img, _, err := image.Decode(bytes.NewReader(b)); err == nil {
@@ -1267,7 +1307,6 @@ func faviconPNG(size int) []byte {
 
 func faviconBytes() []byte { return faviconPNG(128) }
 
-// faviconICO impacchetta un PNG in un file .ico (formato accettato da tutti i browser).
 func faviconICO() []byte {
 	const size = 64
 	p := faviconPNG(size)

@@ -141,7 +141,6 @@ input[type=checkbox]{width:18px;height:18px}
   .hero{display:none}
   .hero img{height:48px;max-width:42%}
   .hero .ht{font-size:17px}
-  /* elenchi: da tabella a schede */
   .card[style*="overflow:auto"]{padding:0;overflow:visible!important}
   table,thead,tbody,tr,td{display:block}
   thead{display:none}
@@ -154,7 +153,6 @@ input[type=checkbox]{width:18px;height:18px}
   tbody td[data-label="Cognome"]::before,tbody td[data-label="Nome"]::before,tbody td:first-child::before,tbody td:last-child::before{display:none}
   tbody td button{padding:8px 12px}
   tbody td .tag{align-self:flex-start}
-  /* Iscritti */
   #tb td:nth-child(1){grid-area:1/1;align-self:center}
   #tb td:nth-child(2){grid-area:1/2}
   #tb td:nth-child(3){grid-area:1/3}
@@ -164,7 +162,6 @@ input[type=checkbox]{width:18px;height:18px}
   #tb td:nth-child(6){display:none}
   #tb td:nth-child(7){display:none}
   #tb td:nth-child(8){grid-area:3/1/4/5}
-  /* Classifica */
   #ctb td:nth-child(1){grid-area:1/1;align-self:center}
   #ctb td:nth-child(2){grid-area:1/2}
   #ctb td:nth-child(3){grid-area:1/3}
@@ -175,7 +172,6 @@ input[type=checkbox]{width:18px;height:18px}
   #ctb td:nth-child(9){grid-area:3/4}
   #ctb td:nth-child(4),#ctb td:nth-child(6),#ctb td:nth-child(7){display:none}
   input[type=checkbox]{width:24px;height:24px}
-  /* tabellone: un turno alla volta, scorrimento orizzontale */
   .bracket{gap:12px;scroll-snap-type:x proximity;padding:4px 2px 12px;margin:0 -2px;-webkit-overflow-scrolling:touch}
   .round{min-width:84vw;scroll-snap-align:start}
   .pl{padding:11px 12px;font-size:15px}
@@ -191,8 +187,7 @@ input[type=checkbox]{width:18px;height:18px}
 <body>
 <header>
   <img id="logo" src="/logo.png" alt="" onerror="this.style.display='none'">
-  <h1 id="ttl">Torneo Sociale TC Salemi
-  </h1>
+  <h1 id="ttl">Torneo Sociale TC Salemi</h1>
   <nav id="nav">
     <button data-tab="iscritti"><span class="ic">&#128101;</span><span>Iscritti</span></button>
     <button data-tab="class"><span class="ic">&#128200;</span><span>Classifica</span></button>
@@ -201,8 +196,7 @@ input[type=checkbox]{width:18px;height:18px}
     <button data-tab="imp"><span class="ic">&#9881;</span><span class="ll">Impostazioni</span><span class="ls">Impost.</span></button>
     <button data-tab="help"><span class="ic">&#10067;</span><span>Guida</span></button>
   </nav>
-  <div class="right">
-  </div>
+  <div class="right"></div>
 </header>
 <main id="main"></main>
 <script>
@@ -344,9 +338,7 @@ function renderIscritti() {
     if (j) render();
   };
 }
-function isNC(c) {
-  return /^4\s*[.,]?\s*nc$/i.test(String(c || "").trim());
-}
+function isNC(c) { return /^4\s*[.,]?\s*nc$/i.test(String(c || "").trim()); }
 function warnTag(p) {
   const t = [];
   if (p.esito === "NON AGONISTA") t.push('<span class="tag info" title="' + esc(p.note) + '">non agonista</span>');
@@ -371,8 +363,6 @@ function applyFilter() {
 
 /* ---------------- TABELLONE ---------------- */
 const roundNames = n => ({2:"Finale",4:"Semifinali",8:"Quarti di finale",16:"Ottavi di finale",32:"Sedicesimi",64:"Trentaduesimi"}[n] || ("Turno da " + n));
-const sexName = s => s === "M" ? "maschile" : "femminile";
-
 function defaultSeeds(n) { let size = 2; while (size < n) size *= 2; return size >= 32 ? 8 : size >= 16 ? 4 : size >= 8 ? 2 : 0; }
 
 function setMain(html) {
@@ -449,10 +439,82 @@ function openResult(kind, key, r, mi, m, fmt, pl) {
   };
 }
 
+function openEditRR(key) {
+  const rr = S.rrs && S.rrs[key];
+  if (!rr) return;
+  const pl = byId();
+  const pool = (S.coppie || []).filter(c => c.cat === key);
+  let groups = (rr.groups || []).map(g => [...g]);
+  const played = (rr.matches || []).filter(m => m.w > 0 || (m.score && m.score.trim() !== "")).length;
+
+  const ovl = popup('<h2 style="margin:0">Modifica gironi - ' + esc(catName(key)) + '</h2>' +
+    (played ? '<p class="hint" style="margin:0;color:#b45309">Attenzione: ci sono ' + played + ' risultati inseriti; salvando verranno azzerati.</p>' : '') +
+    '<div id="rrCols" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;max-height:55vh;overflow:auto"></div>' +
+    '<div class="row" style="margin-top:8px"><button class="g" id="rrAddG">+ Aggiungi girone</button><span style="flex:1"></span><button class="g" id="rrCancel">Annulla</button><button class="b" id="rrSave">Salva gironi</button></div>');
+  ovl.querySelector(".dlg").style.width = "min(880px, 95vw)";
+
+  const drawCols = () => {
+    const used = new Set(groups.flat());
+    const avail = pool.filter(p => !used.has(p.id)).sort((a, b) => fullName(a).localeCompare(fullName(b), "it"));
+    let h = "";
+    groups.forEach((grp, gi) => {
+      h += '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;background:#fafbfa">';
+      h += '<div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Girone ' + String.fromCharCode(65 + gi) + '</b>' +
+           (groups.length > 1 ? '<button class="r rrDelG" data-gi="' + gi + '" style="padding:2px 8px;font-size:12px">&times;</button>' : '') + '</div>';
+      grp.forEach((id, pi) => {
+        const opts = groups.map((_, ti) => '<option value="' + ti + '"' + (ti === gi ? ' selected' : '') + '>Girone ' + String.fromCharCode(65 + ti) + '</option>').join("") +
+                     '<option value="-1">Rimuovi</option>';
+        h += '<div class="rk-row" style="padding:4px 0"><span style="font-size:13px">' + esc(pl[id] ? fullName(pl[id]) : ("#" + id)) + '</span>' +
+             '<select class="rrMove" data-gi="' + gi + '" data-pi="' + pi + '" style="padding:3px 6px;font-size:12px">' + opts + '</select></div>';
+      });
+      if (avail.length) {
+        h += '<div class="row" style="margin-top:6px"><select class="rrAddSel" data-gi="' + gi + '" style="flex:1;padding:4px 6px;font-size:12px"><option value="">+ aggiungi coppia...</option>' +
+             avail.map(p => '<option value="' + p.id + '">' + esc(fullName(p)) + '</option>').join("") + '</select></div>';
+      }
+      h += '</div>';
+    });
+    const box = ovl.querySelector("#rrCols");
+    box.innerHTML = h;
+
+    box.querySelectorAll(".rrMove").forEach(sel => sel.onchange = () => {
+      const gi = +sel.dataset.gi, pi = +sel.dataset.pi, ti = +sel.value;
+      const [id] = groups[gi].splice(pi, 1);
+      if (ti >= 0 && id != null) groups[ti].push(id);
+      drawCols();
+    });
+    box.querySelectorAll(".rrAddSel").forEach(sel => sel.onchange = () => {
+      const gi = +sel.dataset.gi, id = +sel.value;
+      if (!id) return;
+      groups[gi].push(id);
+      drawCols();
+    });
+    box.querySelectorAll(".rrDelG").forEach(btn => btn.onclick = () => {
+      const gi = +btn.dataset.gi;
+      const moving = groups.splice(gi, 1)[0] || [];
+      if (groups.length && moving.length) groups[0].push(...moving);
+      drawCols();
+    });
+  };
+
+  drawCols();
+  ovl.querySelector("#rrAddG").onclick = () => { groups.push([]); drawCols(); };
+  ovl.querySelector("#rrCancel").onclick = () => ovl.remove();
+  ovl.querySelector("#rrSave").onclick = async () => {
+    const clean = groups.map(g => g.filter(Boolean)).filter(g => g.length > 0);
+    if (!clean.length) { toast("Inserisci almeno un girone non vuoto", true); return; }
+    if (played > 0 && !confirm("Salvare azzera " + played + " risultat" + (played === 1 ? "o" : "i") + " gia' inserit" + (played === 1 ? "o" : "i") + ". Continuare?")) return;
+    const j = await act("/api/rr/edit", { key, groups: clean, confirm: true });
+    if (j) { ovl.remove(); toast("Gironi aggiornati"); render(); }
+  };
+}
+
 function renderRR(key) {
   const rr = S.rrs[key], pl = byId(), stand = (S.rrStand && S.rrStand[key]) || [];
   const nm = id => pl[id] ? fullName(pl[id]) : "?";
-  let html = '<div class="card"><div class="row"><h2 style="margin:0">' + catName(key) + ' - girone all\'italiana</h2><span class="tag">' + fmtName(rr.fmt) + '</span><span class="muted">Sorteggio del ' + esc(rr.created) + '</span><span style="flex:1"></span><button class="g" id="pdfOne">Esporta PDF</button><button class="r" id="delRR">Elimina gironi</button></div>' +
+  const canEditRR = key === "DM" || key === "DX";
+  let html = '<div class="card"><div class="row"><h2 style="margin:0">' + catName(key) + ' - girone all\'italiana</h2><span class="tag">' + fmtName(rr.fmt) + '</span><span class="muted">Sorteggio del ' + esc(rr.created) + '</span><span style="flex:1"></span>' +
+    (canEditRR ? '<button class="g" id="editRR">Modifica gironi</button>' : '') +
+    '<button class="g" id="pdfOne">Esporta PDF</button><button class="r" id="delRR">Elimina gironi</button></div>' +
     '<p class="hint">Tocca una partita per inserire il risultato. Punti: 2 per la vittoria, 1 per la sconfitta giocata, 0 per il W.O. A pari punti contano lo scontro diretto (se sono in due), poi la differenza set e la differenza game.</p></div>';
   rr.groups.forEach((g, gi) => {
     const st = stand[gi] || [];
@@ -468,6 +530,7 @@ function renderRR(key) {
     html += '</div></div>';
   });
   setMain(html);
+  if ($("#editRR")) $("#editRR").onclick = () => openEditRR(key);
   $("#pdfOne").onclick = () => savePdf(key);
   $("#delRR").onclick = async () => {
     if (!confirm("Eliminare i gironi e tutti i risultati?")) return;
@@ -617,7 +680,6 @@ function popup(html) {
   return ovl;
 }
 
-// Selettore file: dove il browser lo permette (Chrome/Edge) si apre direttamente nella cartella Download.
 async function pickCsv() {
   if (window.showOpenFilePicker) {
     try {
@@ -668,7 +730,7 @@ function openTcLogin() {
   clearInterval(tcTimer);
   tcTimer = setInterval(() => {
     if (!ovl.isConnected) { clearInterval(tcTimer); return; }
-    if (tcWin && tcWin.closed) finish(); // la finestra di TennisCall e' stata chiusa a mano
+    if (tcWin && tcWin.closed) finish();
   }, 600);
   ovl.querySelector("#tcDone").onclick = finish;
   ovl.querySelector("#tcAgain").onclick = () => { tcWin = window.open(url, "tenniscall"); };
@@ -694,8 +756,6 @@ async function importCsvFile(f) {
     if (btn) { btn.disabled = false; btn.textContent = "Importa CSV TennisCall"; }
   }
 }
-
-
 
 function resultsInPaths(d, a, b) {
   const seen = {}; let n = 0;
