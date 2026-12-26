@@ -290,6 +290,17 @@ func setsWon(sets []SetRes) (int, int) {
 
 // ---------- gironi all'italiana ----------
 
+type RRPoints struct {
+	Win20  int `json:"win20"`
+	Win21  int `json:"win21"`
+	Loss12 int `json:"loss12"`
+	Loss02 int `json:"loss02"`
+}
+
+func defaultRRPoints() RRPoints {
+	return RRPoints{Win20: 3, Win21: 2, Loss12: 1, Loss02: 0}
+}
+
 type RRMatch struct {
 	Match
 	G int `json:"g"`
@@ -301,6 +312,18 @@ type RR struct {
 	Groups  [][]int   `json:"groups"`
 	Matches []RRMatch `json:"matches"`
 	Created string    `json:"created"`
+	Points  *RRPoints `json:"points,omitempty"`
+}
+
+func (rr *RR) points() RRPoints {
+	if rr == nil || rr.Points == nil {
+		return defaultRRPoints()
+	}
+	p := *rr.Points
+	if p.Win20 == 0 && p.Win21 == 0 && p.Loss12 == 0 && p.Loss02 == 0 {
+		return defaultRRPoints()
+	}
+	return p
 }
 
 type Stand struct {
@@ -364,7 +387,8 @@ func makeRR(players []Player, ngroups int, rng *rand.Rand) *RR {
 		}
 		groups[col] = append(groups[col], p.ID)
 	}
-	rr := &RR{Groups: groups, Created: nowStamp()}
+	pts := defaultRRPoints()
+	rr := &RR{Groups: groups, Created: nowStamp(), Points: &pts}
 	for gi, g := range groups {
 		for _, pr := range roundRobinPairs(g) {
 			rr.Matches = append(rr.Matches, RRMatch{Match: Match{A: pr[0], B: pr[1]}, G: gi, R: pr[2]})
@@ -374,6 +398,7 @@ func makeRR(players []Player, ngroups int, rng *rand.Rand) *RR {
 }
 
 func rrStandings(rr *RR) [][]Stand {
+	pts := rr.points()
 	res := make([][]Stand, len(rr.Groups))
 	for gi, g := range rr.Groups {
 		m := map[int]*Stand{}
@@ -399,15 +424,30 @@ func rrStandings(rr *RR) [][]Stand {
 			b.G++
 			win.V++
 			los.P++
-			win.Pt += 2
-			if x.Ex != "wo" {
-				los.Pt++
-				sets := matchSets(&x.Match)
-				sa, sb := setsWon(sets)
-				ga, gb := gamesOf(sets, rr.Fmt)
-				a.SV, a.SP, a.GV, a.GP = a.SV+sa, a.SP+sb, a.GV+ga, a.GP+gb
-				b.SV, b.SP, b.GV, b.GP = b.SV+sb, b.SP+sa, b.GV+gb, b.GP+ga
+			if x.Ex == "wo" {
+				win.Pt += pts.Win20
+				los.Pt += pts.Loss02
+				continue
 			}
+			sets := matchSets(&x.Match)
+			sa, sb := setsWon(sets)
+			winSets, losSets := sa, sb
+			if x.W == x.B {
+				winSets, losSets = sb, sa
+			}
+			if winSets >= 2 && losSets == 0 {
+				win.Pt += pts.Win20
+				los.Pt += pts.Loss02
+			} else if winSets >= 2 && losSets == 1 {
+				win.Pt += pts.Win21
+				los.Pt += pts.Loss12
+			} else {
+				win.Pt += pts.Win21
+				los.Pt += pts.Loss02
+			}
+			ga, gb := gamesOf(sets, rr.Fmt)
+			a.SV, a.SP, a.GV, a.GP = a.SV+sa, a.SP+sb, a.GV+ga, a.GP+gb
+			b.SV, b.SP, b.GV, b.GP = b.SV+sb, b.SP+sa, b.GV+gb, b.GP+ga
 		}
 		list := make([]Stand, 0, len(g))
 		cnt := map[int]int{}
@@ -936,6 +976,28 @@ func registerExtra(mux *http.ServeMux) {
 		rr.Fmt = normFmt(b.Fmt)
 		st.RRs[b.Key] = rr
 		delete(st.Draws, b.Key)
+		return &st, nil
+	}))
+	mux.HandleFunc("/api/rr/points", api(func(r *http.Request) (interface{}, error) {
+		var b struct {
+			Key    string   `json:"key"`
+			Points RRPoints `json:"points"`
+		}
+		if err := readBody(r, &b); err != nil {
+			return nil, err
+		}
+		if !validCat(b.Key) {
+			return nil, errors.New("categoria non valida")
+		}
+		rr := st.RRs[b.Key]
+		if rr == nil {
+			return nil, errors.New("girone non trovato")
+		}
+		if b.Points.Win20 < 0 || b.Points.Win21 < 0 || b.Points.Loss12 < 0 || b.Points.Loss02 < 0 {
+			return nil, errors.New("i punti non possono essere negativi")
+		}
+		cp := b.Points
+		rr.Points = &cp
 		return &st, nil
 	}))
 	mux.HandleFunc("/api/rr/edit", api(func(r *http.Request) (interface{}, error) {
