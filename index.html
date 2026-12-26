@@ -508,14 +508,33 @@ function openEditRR(key) {
   };
 }
 
+function rrPointsObj(rr) {
+  const p = (rr && rr.points) || {};
+  return {
+    win20: p.win20 != null ? p.win20 : 3,
+    win21: p.win21 != null ? p.win21 : 2,
+    loss12: p.loss12 != null ? p.loss12 : 1,
+    loss02: p.loss02 != null ? p.loss02 : 0
+  };
+}
+
 function renderRR(key) {
   const rr = S.rrs[key], pl = byId(), stand = (S.rrStand && S.rrStand[key]) || [];
   const nm = id => pl[id] ? fullName(pl[id]) : "?";
   const canEditRR = key === "DM" || key === "DX";
+  const pts = rrPointsObj(rr);
   let html = '<div class="card"><div class="row"><h2 style="margin:0">' + catName(key) + ' - girone all\'italiana</h2><span class="tag">' + fmtName(rr.fmt) + '</span><span class="muted">Sorteggio del ' + esc(rr.created) + '</span><span style="flex:1"></span>' +
     (canEditRR ? '<button class="g" id="editRR">Modifica gironi</button>' : '') +
     '<button class="g" id="pdfOne">Esporta PDF</button><button class="r" id="delRR">Elimina gironi</button></div>' +
-    '<p class="hint">Tocca una partita per inserire il risultato. Punti: 2 per la vittoria, 1 per la sconfitta giocata, 0 per il W.O. A pari punti contano lo scontro diretto (se sono in due), poi la differenza set e la differenza game.</p></div>';
+    '<p class="hint">Tocca una partita per inserire il risultato. Punti: 2/0 = ' + pts.win20 + ', 2/1 = ' + pts.win21 + ', 1/2 = ' + pts.loss12 + ', 0/2 = ' + pts.loss02 + '. A pari punti contano lo scontro diretto (se sono in due), poi la differenza set e la differenza game.</p>' +
+    '<div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">' +
+      '<b style="font-size:13px">Punti girone:</b>' +
+      '<label class="f">Vittoria 2/0<input type="number" id="rrPt20" class="cl" min="0" value="' + pts.win20 + '"></label>' +
+      '<label class="f">Vittoria 2/1<input type="number" id="rrPt21" class="cl" min="0" value="' + pts.win21 + '"></label>' +
+      '<label class="f">Sconfitta 1/2<input type="number" id="rrPt12" class="cl" min="0" value="' + pts.loss12 + '"></label>' +
+      '<label class="f">Sconfitta 0/2<input type="number" id="rrPt02" class="cl" min="0" value="' + pts.loss02 + '"></label>' +
+      '<button class="b" id="saveRRPts" style="align-self:flex-end">Salva punti</button>' +
+    '</div></div>';
   rr.groups.forEach((g, gi) => {
     const st = stand[gi] || [];
     html += '<div class="card"><h2>Girone ' + String.fromCharCode(65 + gi) + '</h2><div class="st"><span class="h">#</span><span class="h">Giocatore</span><span class="h hm">G</span><span class="h">V</span><span class="h">P</span><span class="h">Set</span><span class="h hm">Game</span><span class="h">Pt</span>';
@@ -531,6 +550,16 @@ function renderRR(key) {
   });
   setMain(html);
   if ($("#editRR")) $("#editRR").onclick = () => openEditRR(key);
+  $("#saveRRPts").onclick = async () => {
+    const points = {
+      win20: parseInt($("#rrPt20").value, 10) || 0,
+      win21: parseInt($("#rrPt21").value, 10) || 0,
+      loss12: parseInt($("#rrPt12").value, 10) || 0,
+      loss02: parseInt($("#rrPt02").value, 10) || 0
+    };
+    const j = await act("/api/rr/points", { key, points });
+    if (j) { toast("Punti girone salvati"); render(); }
+  };
   $("#pdfOne").onclick = () => savePdf(key);
   $("#delRR").onclick = async () => {
     if (!confirm("Eliminare i gironi e tutti i risultati?")) return;
