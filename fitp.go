@@ -54,7 +54,29 @@ func setRank(p *Player, nr, fonte string) {
 
 // ---------- chiamata al portale ----------
 
+// Indirizzo "di produzione" citato (in commento) nello script del sito FITP: usato solo come
+// ripiego se quello predefinito non risponde.
+const prodFitpURL = "https://dp-fit-prod-function.azurewebsites.net/api/v6/players/list"
+
+func snippet(b []byte) string {
+	s := strings.Join(strings.Fields(string(b)), " ")
+	if len([]rune(s)) > 140 {
+		s = string([]rune(s)[:140]) + "..."
+	}
+	return s
+}
+
 func fitpSearch(cl *http.Client, url, text string, rows, attempts int) ([]map[string]interface{}, error) {
+	res, err := fitpSearchOne(cl, url, text, rows, attempts)
+	if err != nil && url == defaultFitpURL {
+		if res2, err2 := fitpSearchOne(cl, prodFitpURL, text, rows, 1); err2 == nil {
+			return res2, nil
+		}
+	}
+	return res, err
+}
+
+func fitpSearchOne(cl *http.Client, url, text string, rows, attempts int) ([]map[string]interface{}, error) {
 	body := map[string]interface{}{
 		"id_disciplina": 4332, "id_provincia": nil, "id_regione": nil, "id_gruppo_rank": nil,
 		"id_categoria_rank": nil, "id_categoria_eta": nil, "sesso": nil,
@@ -71,19 +93,19 @@ func fitpSearch(cl *http.Client, url, text string, rows, attempts int) ([]map[st
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
 		resp, err := cl.Do(req)
 		if err == nil {
-			data, _ := io.ReadAll(resp.Body)
+			data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 			resp.Body.Close()
 			if resp.StatusCode == 200 {
 				var r struct {
 					Giocatori []map[string]interface{} `json:"giocatori"`
 				}
 				if e := json.Unmarshal(data, &r); e != nil {
-					last = e
+					last = fmt.Errorf("risposta non riconosciuta (%s)", snippet(data))
 				} else {
 					return r.Giocatori, nil
 				}
 			} else {
-				last = fmt.Errorf("HTTP %d", resp.StatusCode)
+				last = fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet(data))
 			}
 		} else {
 			last = err
@@ -216,16 +238,22 @@ func applyFitp(p *Player, r fitpRes) {
 	case "verify":
 		p.Esito, p.Note = "DA VERIFICARE", r.Note
 	default:
-		// Errore di rete: stesso esito di "non trovato" → non agonista + 4.NC
+		// Errore di rete isolato: 4.NC come richiesto, ma con esito "ERRORE RETE" (distinto da "non agonista")
 		prev := strings.TrimSpace(p.Classifica)
 		setRank(p, "4.NC", "portale (errore)")
-		p.Categoria, p.Provincia = "", ""
-		p.Esito = "NON AGONISTA"
-		p.Note = "Errore di connessione al portale (" + r.Note + "): assegnata 4.NC"
+		p.Esito = "ERRORE RETE"
+		p.Note = "Il portale non ha risposto (" + r.Note + "): assegnata 4.NC"
 		if prev != "" && prev != "4.NC" {
 			p.Note += " (classifica precedente: " + prev + ", visibile nello storico)"
 		}
 	}
+}
+
+// applyOutage: il portale non risponde in modo generale. Nessuna classifica viene toccata.
+func applyOutage(p *Player, r fitpRes) {
+	p.Aggiornato = nowStamp()
+	p.Esito = "ERRORE RETE"
+	p.Note = "Il portale non ha risposto (" + r.Note + "): classifica non modificata"
 }
 
 // ---------- aggiornamento in background ----------
@@ -284,6 +312,11 @@ func startUpdate(ids []int, onlyIscritti bool) error {
 	go func() {
 		cl := &http.Client{Timeout: 15 * time.Second}
 		consec := 0 // solo per velocizzare quando il portale non risponde: non interrompe mai
+		type pendErr struct {
+			id int
+			r  fitpRes
+		}
+		var pend []pendErr
 		for _, t := range ts {
 			mu.Lock()
 			if fjob.Cancel {
@@ -301,24 +334,27 @@ func startUpdate(ids []int, onlyIscritti bool) error {
 			r := fitpLookup(cl, url, t.first, t.last, "TP", attempts)
 
 			mu.Lock()
-			esito := "ERRORE RETE"
-			if p := findPlayer(t.id); p != nil {
+			if r.Status == "error" {
+				// l'errore viene applicato alla fine: se il portale e' fuori uso per tutti non si tocca nulla
+				pend = append(pend, pendErr{t.id, r})
+				fjob.Errors++
+				if fjob.LastError == "" {
+					fjob.LastError = r.Note
+				}
+			} else if p := findPlayer(t.id); p != nil {
 				old := p.Classifica
 				applyFitp(p, r)
-				esito = p.Esito
 				if p.Classifica != old {
 					fjob.Changed++
 				}
-			}
-			switch esito {
-			case "TROVATO":
-				fjob.Found++
-			case "NON AGONISTA":
-				fjob.None++
-			case "DA VERIFICARE":
-				fjob.Verify++
-			default:
-				fjob.Errors++
+				switch p.Esito {
+				case "TROVATO":
+					fjob.Found++
+				case "NON AGONISTA":
+					fjob.None++
+				default:
+					fjob.Verify++
+				}
 			}
 			fjob.Done++
 			if fjob.Done%5 == 0 {
@@ -328,17 +364,32 @@ func startUpdate(ids []int, onlyIscritti bool) error {
 
 			if r.Status == "error" {
 				consec++
-				mu.Lock()
-				if fjob.LastError == "" {
-					fjob.LastError = r.Note
-				}
-				mu.Unlock()
 			} else {
 				consec = 0
 			}
 			time.Sleep(300 * time.Millisecond)
 		}
 		mu.Lock()
+		// errori: se sono isolati si assegna 4.NC; se il portale non risponde in generale non si modifica nulla
+		outage := len(pend) >= 5 && len(pend)*2 >= fjob.Done
+		for _, pe := range pend {
+			p := findPlayer(pe.id)
+			if p == nil {
+				continue
+			}
+			if outage {
+				applyOutage(p, pe.r)
+				continue
+			}
+			old := p.Classifica
+			applyFitp(p, pe.r)
+			if p.Classifica != old {
+				fjob.Changed++
+			}
+		}
+		if outage {
+			fjob.Message = fmt.Sprintf("Il portale FITP non risponde: %d richieste su %d sono fallite, quindi nessuna classifica e' stata modificata. Primo errore: %s", len(pend), fjob.Done, fjob.LastError)
+		}
 		fjob.Running = false
 		fjob.Current = ""
 		fjob.Finished = nowStamp()
@@ -390,6 +441,9 @@ func fitpProbe(url string) fitpProbeRes {
 		snip = snip[:400] + "..."
 	}
 	res.Body = snip
+	if resp.StatusCode != 200 {
+		res.Error = fmt.Sprintf("il servizio ha risposto HTTP %d (rifiuta la richiesta: succede se blocca gli indirizzi dei server come quello di Render)", resp.StatusCode)
+	}
 	var r struct {
 		Giocatori []map[string]interface{} `json:"giocatori"`
 	}
