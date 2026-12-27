@@ -527,8 +527,8 @@ function renderRR(key) {
     (canEditRR ? '<button class="g" id="editRR">Modifica gironi</button>' : '') +
     '<button class="g" id="pdfOne">Esporta PDF</button><button class="r" id="delRR">Elimina gironi</button></div>' +
     '<p class="hint">Tocca una partita per inserire il risultato. Punti: 2/0 = ' + pts.win20 + ', 2/1 = ' + pts.win21 + ', 1/2 = ' + pts.loss12 + ', 0/2 = ' + pts.loss02 + '. A pari punti contano lo scontro diretto (se sono in due), poi la differenza set e la differenza game.</p>' +
-    '<div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">' +
-      '<b style="font-size:13px">Punti girone:</b>' +
+    '<div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);align-items:flex-end">' +
+      '<span class = "f" style="margin bottom:8px"><b>Punti girone:</b></span>' +
       '<label class="f">Vittoria 2/0<input type="number" id="rrPt20" class="cl" min="0" value="' + pts.win20 + '"></label>' +
       '<label class="f">Vittoria 2/1<input type="number" id="rrPt21" class="cl" min="0" value="' + pts.win21 + '"></label>' +
       '<label class="f">Sconfitta 1/2<input type="number" id="rrPt12" class="cl" min="0" value="' + pts.loss12 + '"></label>' +
